@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balloon Pop Blitz — one prompt, one game</title>
+<style>
+  body { margin: 0; background: #141428; font-family: system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; color: #fff; }
+  h1 { margin: 14px 0 2px; font-size: 28px; }
+  p.sub { margin: 0 0 12px; color: #b9b9d6; }
+  #wrap { position: relative; }
+  canvas { border: 3px solid #ff2e88; border-radius: 12px; cursor: crosshair;
+           background: linear-gradient(#1e1e3f, #2b1055); display: block; }
+  #hint { margin-top: 10px; color: #ffd23f; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>🎈 Balloon Pop Blitz</h1>
+<p class="sub">One prompt. One game. Pop 12 balloons before the clock runs out!</p>
+<div id="wrap"><canvas id="game" width="960" height="600"></canvas></div>
+<p id="hint">Click the canvas to start — then click balloons to pop them!</p>
+<script>
+"use strict";
+const W = 960, H = 600, TARGET = 12, TIME_LIMIT = 30;
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const COLORS = ["#ff2e88", "#ffd23f", "#37e6a0", "#4da6ff", "#ff7a1a", "#c77dff"];
+
+const state = {
+  mode: "ready", // ready | playing | won | lost
+  popped: 0,
+  timeLeft: TIME_LIMIT,
+  balloons: [],
+  particles: [],
+  spawnTimer: 0,
+  elapsed: 0,
+};
+window.BALLOONPOP = state;
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function spawnBalloon() {
+  const r = rand(26, 34);
+  state.balloons.push({
+    x: rand(60, W - 60),
+    y: H + r + 10,
+    r,
+    vy: rand(95, 150),
+    sway: rand(0, Math.PI * 2),
+    swaySpeed: rand(1.2, 2.4),
+    color: pick(COLORS),
+  });
+}
+
+function burst(x, y, color) {
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rand(-0.2, 0.2);
+    const sp = rand(120, 320);
+    state.particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      life: rand(0.35, 0.7), max: 0.7, color, r: rand(3, 7),
+    });
+  }
+}
+
+function drawBalloon(b) {
+  const wobble = Math.sin(b.sway) * 8;
+  const x = b.x + wobble;
+  ctx.beginPath();
+  ctx.ellipse(x, b.y, b.r * 0.85, b.r, 0, 0, Math.PI * 2);
+  ctx.fillStyle = b.color;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x - b.r * 0.3, b.y - b.r * 0.35, b.r * 0.22, b.r * 0.32, -0.4, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x, b.y + b.r);
+  ctx.quadraticCurveTo(x + 6, b.y + b.r + 14, x - 2, b.y + b.r + 26);
+  ctx.strokeStyle = "rgba(255,255,255,0.7)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  for (const b of state.balloons) drawBalloon(b);
+  for (const p of state.particles) {
+    ctx.globalAlpha = Math.max(0, p.life / p.max);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 30px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("🎈 " + state.popped + " / " + TARGET, 20, 44);
+  ctx.textAlign = "right";
+  ctx.fillStyle = state.timeLeft <= 5 ? "#ff5a5a" : "#fff";
+  ctx.fillText("⏱ " + Math.ceil(state.timeLeft) + "s", W - 20, 44);
+  ctx.textAlign = "center";
+
+  if (state.mode === "ready") {
+    ctx.fillStyle = "rgba(10,10,30,0.72)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#ffd23f";
+    ctx.font = "bold 64px system-ui, sans-serif";
+    ctx.fillText("BALLOON POP BLITZ", W / 2, H / 2 - 30);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 30px system-ui, sans-serif";
+    ctx.fillText("Pop " + TARGET + " balloons before time runs out!", W / 2, H / 2 + 30);
+    ctx.fillStyle = "#37e6a0";
+    ctx.font = "bold 34px system-ui, sans-serif";
+    ctx.fillText("CLICK TO START", W / 2, H / 2 + 100);
+  } else if (state.mode === "won") {
+    ctx.fillStyle = "rgba(10,30,10,0.72)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#37e6a0";
+    ctx.font = "bold 72px system-ui, sans-serif";
+    ctx.fillText("🎉 YOU WIN!", W / 2, H / 2 - 20);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 34px system-ui, sans-serif";
+    ctx.fillText(state.popped + " / " + TARGET + " balloons popped!", W / 2, H / 2 + 50);
+    ctx.fillStyle = "#ffd23f";
+    ctx.fillText("One prompt. One game. Built by an AI agent.", W / 2, H / 2 + 110);
+  } else if (state.mode === "lost") {
+    ctx.fillStyle = "rgba(30,10,10,0.72)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#ff5a5a";
+    ctx.font = "bold 64px system-ui, sans-serif";
+    ctx.fillText("TIME'S UP!", W / 2, H / 2 - 20);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 32px system-ui, sans-serif";
+    ctx.fillText("You popped " + state.popped + " / " + TARGET + " — click to try again!", W / 2, H / 2 + 50);
+  }
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (state.mode === "playing") {
+    state.elapsed += dt;
+    state.timeLeft = Math.max(0, TIME_LIMIT - state.elapsed);
+    state.spawnTimer -= dt;
+    if (state.spawnTimer <= 0) {
+      spawnBalloon();
+      state.spawnTimer = 0.42;
+    }
+    for (const b of state.balloons) {
+      b.y -= b.vy * dt;
+      b.sway += b.swaySpeed * dt;
+    }
+    state.balloons = state.balloons.filter((b) => b.y > -60);
+    if (state.timeLeft <= 0 && state.popped < TARGET) state.mode = "lost";
+  }
+  for (const p of state.particles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 260 * dt;
+    p.life -= dt;
+  }
+  state.particles = state.particles.filter((p) => p.life > 0);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+canvas.addEventListener("click", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (W / rect.width);
+  const y = (e.clientY - rect.top) * (H / rect.height);
+  if (state.mode === "ready" || state.mode === "lost") {
+    state.mode = "playing";
+    state.popped = 0;
+    state.elapsed = 0;
+    state.timeLeft = TIME_LIMIT;
+    state.balloons = [];
+    state.particles = [];
+    state.spawnTimer = 0;
+    return;
+  }
+  if (state.mode === "won") return;
+  for (let i = state.balloons.length - 1; i >= 0; i--) {
+    const b = state.balloons[i];
+    const wobble = Math.sin(b.sway) * 8;
+    const dx = x - (b.x + wobble);
+    const dy = y - b.y;
+    if (dx * dx + dy * dy <= (b.r + 8) * (b.r + 8)) {
+      burst(b.x + wobble, b.y, b.color);
+      state.balloons.splice(i, 1);
+      state.popped++;
+      if (state.popped >= TARGET) state.mode = "won";
+      break;
+    }
+  }
+});
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
