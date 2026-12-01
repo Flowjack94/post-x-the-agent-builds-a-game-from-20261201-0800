@@ -150,7 +150,7 @@ function loop(now) {
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
       spawnBalloon();
-      state.spawnTimer = 0.42;
+      state.spawnTimer = 0.30;
     }
     for (const b of state.balloons) {
       b.y -= b.vy * dt;
